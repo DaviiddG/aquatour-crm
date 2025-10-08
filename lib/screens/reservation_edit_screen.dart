@@ -6,6 +6,7 @@ import '../models/reservation.dart';
 import '../models/client.dart';
 import '../models/tour_package.dart';
 import '../services/storage_service.dart';
+import '../utils/number_formatter.dart';
 
 class ReservationEditScreen extends StatefulWidget {
   final Reservation? reservation;
@@ -307,7 +308,7 @@ class _ReservationEditScreenState extends State<ReservationEditScreen> {
                           return DropdownMenuItem<int>(
                             value: package.id,
                             child: Text(
-                              '${package.nombre} (${package.duracionDias} días - \$${package.precioBase.toStringAsFixed(0)})',
+                              '${package.nombre} (${package.duracionDias} días - ${NumberFormatter.formatCurrency(package.precioBase)})',
                               style: GoogleFonts.montserrat(fontSize: 14),
                             ),
                           );

@@ -4,6 +4,8 @@ import 'package:aquatour/widgets/module_scaffold.dart';
 import 'package:aquatour/models/tour_package.dart';
 import 'package:aquatour/services/storage_service.dart';
 import 'package:aquatour/screens/package_edit_screen.dart';
+import '../utils/number_formatter.dart';
+import '../utils/permissions_helper.dart';
 
 class TourPackagesScreen extends StatefulWidget {
   const TourPackagesScreen({super.key});
@@ -16,11 +18,22 @@ class _TourPackagesScreenState extends State<TourPackagesScreen> {
   final StorageService _storageService = StorageService();
   List<TourPackage> _packages = [];
   bool _isLoading = true;
+  bool _canCreate = false;
 
   @override
   void initState() {
     super.initState();
+    _checkPermissions();
     _loadPackages();
+  }
+
+  Future<void> _checkPermissions() async {
+    final user = await _storageService.getCurrentUser();
+    if (user != null && mounted) {
+      setState(() {
+        _canCreate = PermissionsHelper.canCreatePackages(user.rol);
+      });
+    }
   }
 
   Future<void> _loadPackages() async {
@@ -92,14 +105,14 @@ class _TourPackagesScreenState extends State<TourPackagesScreen> {
   Widget build(BuildContext context) {
     return ModuleScaffold(
       title: 'Paquetes turísticos',
-      subtitle: 'Diseña propuestas completas y personalizadas para tus clientes',
+      subtitle: 'Centraliza paquetes base y promociones para el equipo',
       icon: Icons.card_travel_rounded,
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: _canCreate ? FloatingActionButton.extended(
         onPressed: () => _openPackageForm(),
         backgroundColor: const Color(0xFFf7941e),
         icon: const Icon(Icons.add_rounded, color: Colors.white),
         label: Text('Nuevo paquete', style: GoogleFonts.montserrat(color: Colors.white, fontWeight: FontWeight.w600)),
-      ),
+      ) : null,
       child: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _packages.isEmpty
@@ -211,7 +224,7 @@ class _PackageCardState extends State<_PackageCard> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${widget.package.duracionDias} días • \$${widget.package.precioBase.toStringAsFixed(2)} • ${widget.package.destinosIds.length} destino(s)',
+                          '${widget.package.duracionDias} días • ${NumberFormatter.formatCurrency(widget.package.precioBase)} • ${widget.package.destinosIds.length} destino(s)',
                           style: GoogleFonts.montserrat(fontSize: 12, color: Colors.grey[600]),
                         ),
                       ],
