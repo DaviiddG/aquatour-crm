@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/provider.dart';
 import '../services/storage_service.dart';
+import '../widgets/unsaved_changes_dialog.dart';
 
 class ProviderEditScreen extends StatefulWidget {
   final Provider? provider;
@@ -23,6 +24,7 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
   ProviderStatus _estado = ProviderStatus.activo;
 
   bool _isSaving = false;
+  bool _hasUnsavedChanges = false;
 
   @override
   void initState() {
@@ -32,10 +34,28 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
     _telefonoController = TextEditingController(text: widget.provider?.telefono ?? '');
     _correoController = TextEditingController(text: widget.provider?.correo ?? '');
     _estado = widget.provider?.estado ?? ProviderStatus.activo;
+    
+    // Agregar listeners
+    _nombreController.addListener(_markAsChanged);
+    _tipoController.addListener(_markAsChanged);
+    _telefonoController.addListener(_markAsChanged);
+    _correoController.addListener(_markAsChanged);
+  }
+
+  void _markAsChanged() {
+    if (!_hasUnsavedChanges) {
+      setState(() {
+        _hasUnsavedChanges = true;
+      });
+    }
   }
 
   @override
   void dispose() {
+    _nombreController.removeListener(_markAsChanged);
+    _tipoController.removeListener(_markAsChanged);
+    _telefonoController.removeListener(_markAsChanged);
+    _correoController.removeListener(_markAsChanged);
     _nombreController.dispose();
     _tipoController.dispose();
     _telefonoController.dispose();
@@ -59,6 +79,8 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
       );
 
       await _storageService.saveProvider(provider);
+      
+      setState(() => _hasUnsavedChanges = false);
 
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -80,12 +102,27 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
   Widget build(BuildContext context) {
     final isEditing = widget.provider != null;
 
-    return Scaffold(
+    return UnsavedChangesHandler(
+      hasUnsavedChanges: _hasUnsavedChanges,
+      onSave: _saveProvider,
+      child: Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Color(0xFF3D1F6E)),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () async {
+            if (_hasUnsavedChanges) {
+              final result = await showUnsavedChangesDialog(
+                context,
+                onSave: _saveProvider,
+              );
+              if (result == true && mounted) {
+                Navigator.of(context).pop();
+              }
+            } else {
+              Navigator.of(context).pop();
+            }
+          },
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -191,7 +228,10 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
                       child: Text(status.displayName, style: GoogleFonts.montserrat(fontSize: 14)),
                     );
                   }).toList(),
-                  onChanged: (value) => setState(() => _estado = value!),
+                  onChanged: (value) {
+                    setState(() => _estado = value!);
+                    _markAsChanged();
+                  },
                 ),
               ],
             ),
@@ -220,6 +260,7 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
