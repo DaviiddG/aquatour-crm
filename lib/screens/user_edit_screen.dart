@@ -80,6 +80,39 @@ class _UserEditScreenState extends State<UserEditScreen> {
     }
   }
 
+  String _formatUserSaveError(Object error) {
+    final message = error.toString();
+
+    if (message.contains('documento ya está registrado')) {
+      return 'El número de documento ya está registrado en el sistema';
+    }
+
+    if (message.contains('teléfono ya está registrado')) {
+      return 'El número de teléfono ya está registrado en el sistema';
+    }
+
+    if (message.contains('email ya está registrado')) {
+      final match = RegExp(r'como\s+(Usuario|Cliente|Proveedor|Contacto)', caseSensitive: false).firstMatch(message);
+      final entity = match != null ? match.group(1) : null;
+      final entityLower = entity?.toLowerCase();
+
+      switch (entityLower) {
+        case 'usuario':
+          return 'Ya existe otro usuario registrado con este correo electrónico';
+        case 'cliente':
+          return 'Este correo ya está registrado en el sistema para un cliente';
+        case 'proveedor':
+          return 'Este correo ya está registrado en el sistema para un proveedor';
+        case 'contacto':
+          return 'Este correo ya está registrado en el sistema para un contacto';
+        default:
+          return 'El correo electrónico ya está registrado en el sistema';
+      }
+    }
+
+    return 'Error guardando usuario: $message';
+  }
+
   void _onDocumentChanged() {
     _markAsChanged();
     _checkDocumentExists();
@@ -100,15 +133,27 @@ class _UserEditScreenState extends State<UserEditScreen> {
     try {
       final result = await _storageService.documentExists(
         doc,
-        excludeUserId: widget.user?.idUsuario,
+        excludeId: widget.user?.idUsuario,
+        excludeTable: 'Usuario',
       );
 
       if (mounted) {
         setState(() {
           if (result['exists'] == true) {
-            final user = result['user'];
-            if (user != null) {
-              _documentError = 'Este documento ya está registrado para ${user['nombre']} ${user['apellido']}';
+            final conflict = result['conflict'] as Map<String, dynamic>?;
+            final entity = conflict?['displayName'] ?? conflict?['entity'] ?? 'otra entidad';
+            final data = conflict?['data'] as Map<String, dynamic>?;
+
+            if (data != null) {
+              final nombre = data['nombre'] ?? data['nombres'];
+              final apellido = data['apellido'] ?? data['apellidos'];
+              final displayName = [nombre, apellido].where((part) => part != null && '$part'.trim().isNotEmpty).join(' ');
+
+              if (displayName.isNotEmpty) {
+                _documentError = 'Este documento ya está registrado para $displayName ($entity)';
+              } else {
+                _documentError = 'Este documento ya está registrado como $entity';
+              }
             } else {
               _documentError = 'Este documento ya está registrado en el sistema';
             }
@@ -148,15 +193,27 @@ class _UserEditScreenState extends State<UserEditScreen> {
     try {
       final result = await _storageService.phoneExists(
         phone,
-        excludeUserId: widget.user?.idUsuario,
+        excludeId: widget.user?.idUsuario,
+        excludeTable: 'Usuario',
       );
 
       if (mounted) {
         setState(() {
           if (result['exists'] == true) {
-            final user = result['user'];
-            if (user != null) {
-              _phoneError = 'Este teléfono ya está registrado para ${user['nombre']} ${user['apellido']}';
+            final conflict = result['conflict'] as Map<String, dynamic>?;
+            final entity = conflict?['displayName'] ?? conflict?['entity'] ?? 'otra entidad';
+            final data = conflict?['data'] as Map<String, dynamic>?;
+
+            if (data != null) {
+              final nombre = data['nombre'] ?? data['nombres'];
+              final apellido = data['apellido'] ?? data['apellidos'];
+              final displayName = [nombre, apellido].where((part) => part != null && '$part'.trim().isNotEmpty).join(' ');
+
+              if (displayName.isNotEmpty) {
+                _phoneError = 'Este teléfono ya está registrado para $displayName ($entity)';
+              } else {
+                _phoneError = 'Este teléfono ya está registrado como $entity';
+              }
             } else {
               _phoneError = 'Este teléfono ya está registrado en el sistema';
             }
@@ -283,14 +340,7 @@ class _UserEditScreenState extends State<UserEditScreen> {
       }
     } catch (e) {
       if (mounted) {
-        String errorMessage = 'Error guardando usuario: $e';
-        if (e.toString().contains('documento ya está registrado')) {
-          errorMessage = 'El número de documento ya está registrado en el sistema';
-        } else if (e.toString().contains('email ya está registrado')) {
-          errorMessage = 'El email ya está registrado en el sistema';
-        } else if (e.toString().contains('teléfono ya está registrado')) {
-          errorMessage = 'El número de teléfono ya está registrado en el sistema';
-        }
+        String errorMessage = _formatUserSaveError(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(errorMessage), backgroundColor: Colors.red),
         );

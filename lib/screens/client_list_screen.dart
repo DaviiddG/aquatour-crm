@@ -233,15 +233,8 @@ class _ClientListScreenState extends State<ClientListScreen> {
               }
             } catch (e) {
               print('Error guardando cliente: $e');
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Error: ${e.toString()}'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-                Navigator.of(context).pop(_ClientFormResult.none);
-              }
+              // Permitir que la pantalla de edición maneje el error y permanezca abierta
+              rethrow;
             }
           },
         ),

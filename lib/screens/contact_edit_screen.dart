@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -26,6 +28,40 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
   bool _isSaving = false;
   bool _hasUnsavedChanges = false;
 
+  // Validaciones remotas
+  String? _emailError;
+  String? _phoneError;
+  bool _isCheckingEmail = false;
+  bool _isCheckingPhone = false;
+
+  Timer? _debounceTimer;
+
+  void _debounce(void Function() action) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 350), action);
+  }
+
+  String _buildDuplicateMessage(String fieldLabel, Map<String, dynamic>? conflict) {
+    final entity = conflict?['displayName'] ?? conflict?['entity'] ?? 'otra entidad';
+    final owner = (conflict?['ownerName'] ?? '').toString().trim();
+
+    if (owner.isNotEmpty) {
+      return 'Este $fieldLabel ya está registrado por $owner ($entity)';
+    }
+
+    final data = conflict?['data'];
+    if (data is Map) {
+      final firstName = (data['nombre'] ?? data['nombres'] ?? '').toString();
+      final lastName = (data['apellido'] ?? data['apellidos'] ?? '').toString();
+      final fullName = '$firstName $lastName'.trim();
+      if (fullName.isNotEmpty) {
+        return 'Este $fieldLabel ya está registrado por $fullName ($entity)';
+      }
+    }
+
+    return 'Este $fieldLabel ya está registrado como $entity';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -36,8 +72,14 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
     
     // Agregar listeners
     _nameController.addListener(_markAsChanged);
-    _emailController.addListener(_markAsChanged);
-    _phoneController.addListener(_markAsChanged);
+    _emailController.addListener(() {
+      _markAsChanged();
+      _debounce(_checkEmailExists);
+    });
+    _phoneController.addListener(() {
+      _markAsChanged();
+      _debounce(_checkPhoneExists);
+    });
     _companyController.addListener(_markAsChanged);
   }
   
@@ -51,15 +93,109 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
 
   @override
   void dispose() {
+    _phoneController.removeListener(_markAsChanged);
+    _companyController.removeListener(_markAsChanged);
     _nameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     _companyController.dispose();
+    _debounceTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _checkEmailExists() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() {
+        _emailError = null;
+        _isCheckingEmail = false;
+      });
+      return;
+    }
+
+    setState(() => _isCheckingEmail = true);
+
+    try {
+      final result = await _storageService.emailExists(
+        email,
+        excludeId: widget.contact?.id,
+        excludeTable: 'Contacto',
+      );
+
+      if (mounted) {
+        setState(() {
+          _emailError = result['exists'] == true
+              ? _buildDuplicateMessage('correo electrónico', result['conflict'] as Map<String, dynamic>?)
+              : null;
+          _isCheckingEmail = false;
+        });
+        _formKey.currentState?.validate();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _emailError = null;
+          _isCheckingEmail = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _checkPhoneExists() async {
+    final phone = _phoneController.text.trim();
+    if (phone.isEmpty) {
+      setState(() {
+        _phoneError = null;
+        _isCheckingPhone = false;
+      });
+      return;
+    }
+
+    setState(() => _isCheckingPhone = true);
+
+    try {
+      final result = await _storageService.phoneExists(
+        phone,
+        excludeId: widget.contact?.id,
+        excludeTable: 'Contacto',
+      );
+
+      if (mounted) {
+        setState(() {
+          _phoneError = result['exists'] == true
+              ? _buildDuplicateMessage('teléfono', result['conflict'] as Map<String, dynamic>?)
+              : null;
+          _isCheckingPhone = false;
+        });
+        _formKey.currentState?.validate();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _phoneError = null;
+          _isCheckingPhone = false;
+        });
+      }
+    }
   }
 
   Future<void> _saveContact() async {
     if (!_formKey.currentState!.validate()) return;
+
+    await Future.wait([
+      _checkEmailExists(),
+      _checkPhoneExists(),
+    ]);
+
+    if (_emailError != null || _phoneError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Resuelve los conflictos de duplicidad antes de guardar.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
 
@@ -77,7 +213,18 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
       if (widget.contact == null) {
         await _storageService.insertContact(contact);
       } else {
-        await _storageService.updateContact(contact);
+        final success = await _storageService.updateContact(contact);
+        if (!success) {
+          if (!mounted) return;
+          setState(() => _isSaving = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Ya existe otro contacto registrado con este correo electrónico'),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
       }
       
       setState(() => _hasUnsavedChanges = false);
@@ -91,13 +238,9 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
-        
-        // Extraer mensaje de error limpio
-        String errorMessage = e.toString();
-        if (errorMessage.contains('Exception:')) {
-          errorMessage = errorMessage.replaceFirst('Exception:', '').trim();
-        }
-        
+
+        final errorMessage = _formatContactSaveError(e);
+
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMessage),
@@ -107,6 +250,34 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
         );
       }
     }
+  }
+
+  String _formatContactSaveError(Object error) {
+    var message = error.toString();
+    if (message.contains('Exception:')) {
+      message = message.replaceFirst('Exception:', '').trim();
+    }
+
+    if (message.contains('email ya está registrado')) {
+      final match = RegExp(r'como\s+(Usuario|Cliente|Proveedor|Contacto)', caseSensitive: false).firstMatch(message);
+      final entity = match != null ? match.group(1) : null;
+      final entityLower = entity?.toLowerCase();
+
+      switch (entityLower) {
+        case 'usuario':
+          return 'Este correo ya está registrado en el sistema para un usuario';
+        case 'cliente':
+          return 'Este correo ya está registrado en el sistema para un cliente';
+        case 'proveedor':
+          return 'Este correo ya está registrado en el sistema para un proveedor';
+        case 'contacto':
+          return 'Este correo ya está registrado en el sistema para otro contacto';
+        default:
+          return 'El correo electrónico ya está registrado en el sistema';
+      }
+    }
+
+    return 'Error guardando contacto: $message';
   }
 
   @override
@@ -184,12 +355,20 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                     prefixIcon: const Icon(Icons.email, size: 20),
+                    suffixIcon: _isCheckingEmail
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : null,
                   ),
                   style: GoogleFonts.montserrat(fontSize: 14),
                   keyboardType: TextInputType.emailAddress,
                   validator: (value) {
                     if (value?.isEmpty ?? true) return 'El email es obligatorio';
                     if (!value!.contains('@')) return 'Email inválido';
+                    if (_emailError != null) return _emailError;
                     return null;
                   },
                 ),
@@ -202,6 +381,13 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                     prefixIcon: const Icon(Icons.phone, size: 20),
+                    suffixIcon: _isCheckingPhone
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : null,
                   ),
                   style: GoogleFonts.montserrat(fontSize: 14),
                   keyboardType: TextInputType.phone,
@@ -209,7 +395,11 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(15),
                   ],
-                  validator: (value) => value?.isEmpty ?? true ? 'El teléfono es obligatorio' : null,
+                  validator: (value) {
+                    if (value?.isEmpty ?? true) return 'El teléfono es obligatorio';
+                    if (_phoneError != null) return _phoneError;
+                    return null;
+                  },
                 ),
               ],
             ),

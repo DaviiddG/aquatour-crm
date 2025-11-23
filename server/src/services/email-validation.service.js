@@ -1,5 +1,43 @@
 import { query } from '../config/db.js';
 
+const buildOwnerName = (data = {}) => {
+  if (!data) return null;
+
+  const firstName = data.nombre ?? data.nombres ?? '';
+  const lastName = data.apellido ?? data.apellidos ?? '';
+  const fullName = `${firstName} ${lastName}`.trim();
+
+  if (fullName) {
+    return fullName;
+  }
+
+  const fallbackKeys = ['email', 'correo', 'telefono', 'documento', 'num_documento'];
+  for (const key of fallbackKeys) {
+    if (data[key]) {
+      return data[key];
+    }
+  }
+
+  return null;
+};
+
+const buildConflictResult = ({ table, entity, displayName, data }) => ({
+  exists: true,
+  table,
+  entity,
+  displayName,
+  data,
+  ownerName: buildOwnerName(data),
+});
+
+const buildConflictMessage = (fieldLabel, result) => {
+  const entityLabel = result.displayName || result.entity || 'otra entidad';
+  if (result.ownerName) {
+    return `El ${fieldLabel} ya está registrado por ${result.ownerName} (${entityLabel})`;
+  }
+  return `El ${fieldLabel} ya está registrado en el sistema como ${entityLabel}`;
+};
+
 /**
  * Validar si un email ya existe en el sistema (Usuario, Cliente o Proveedor)
  * @param {string} email - Email a validar
@@ -27,13 +65,12 @@ export const checkEmailExists = async (email, options = {}) => {
   );
 
   if (usuarios.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Usuario',
       entity: 'usuario',
       displayName: 'Usuario',
       data: usuarios[0]
-    };
+    });
   }
 
   // Buscar en Cliente
@@ -52,13 +89,12 @@ export const checkEmailExists = async (email, options = {}) => {
   );
 
   if (clientes.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Cliente',
       entity: 'cliente',
       displayName: 'Cliente',
       data: clientes[0]
-    };
+    });
   }
 
   // Buscar en Proveedor
@@ -77,13 +113,12 @@ export const checkEmailExists = async (email, options = {}) => {
   );
 
   if (proveedores.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Proveedor',
       entity: 'proveedor',
       displayName: 'Proveedor',
       data: proveedores[0]
-    };
+    });
   }
 
   // Buscar en Contacto
@@ -102,13 +137,12 @@ export const checkEmailExists = async (email, options = {}) => {
   );
 
   if (contactos.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Contacto',
       entity: 'contacto',
       displayName: 'Contacto',
       data: contactos[0]
-    };
+    });
   }
 
   return null;
@@ -125,7 +159,7 @@ export const validateEmailUnique = async (email, options = {}) => {
   
   if (result) {
     const error = new Error(
-      `El email ya está registrado en el sistema como ${result.displayName}`
+      buildConflictMessage('correo electrónico', result)
     );
     error.status = 409;
     error.conflict = result;
@@ -167,13 +201,12 @@ export const checkPhoneExists = async (telefono, options = {}) => {
   );
 
   if (usuarios.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Usuario',
       entity: 'usuario',
       displayName: 'Usuario',
       data: usuarios[0]
-    };
+    });
   }
 
   // Buscar en Cliente
@@ -192,13 +225,12 @@ export const checkPhoneExists = async (telefono, options = {}) => {
   );
 
   if (clientes.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Cliente',
       entity: 'cliente',
       displayName: 'Cliente',
       data: clientes[0]
-    };
+    });
   }
 
   // Buscar en Proveedor
@@ -217,13 +249,12 @@ export const checkPhoneExists = async (telefono, options = {}) => {
   );
 
   if (proveedores.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Proveedor',
       entity: 'proveedor',
       displayName: 'Proveedor',
       data: proveedores[0]
-    };
+    });
   }
 
   // Buscar en Contacto
@@ -242,13 +273,12 @@ export const checkPhoneExists = async (telefono, options = {}) => {
   );
 
   if (contactos.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Contacto',
       entity: 'contacto',
       displayName: 'Contacto',
       data: contactos[0]
-    };
+    });
   }
 
   return null;
@@ -265,7 +295,7 @@ export const validatePhoneUnique = async (telefono, options = {}) => {
   
   if (result) {
     const error = new Error(
-      `El número de teléfono ya está registrado en el sistema como ${result.displayName}`
+      buildConflictMessage('número de teléfono', result)
     );
     error.status = 409;
     error.conflict = result;
@@ -307,13 +337,12 @@ export const checkDocumentExists = async (documento, options = {}) => {
   );
 
   if (usuarios.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Usuario',
       entity: 'usuario',
       displayName: 'Usuario',
       data: usuarios[0]
-    };
+    });
   }
 
   // Buscar en Cliente
@@ -332,13 +361,12 @@ export const checkDocumentExists = async (documento, options = {}) => {
   );
 
   if (clientes.length > 0) {
-    return {
-      exists: true,
+    return buildConflictResult({
       table: 'Cliente',
       entity: 'cliente',
       displayName: 'Cliente',
       data: clientes[0]
-    };
+    });
   }
 
   return null;
@@ -355,7 +383,7 @@ export const validateDocumentUnique = async (documento, options = {}) => {
   
   if (result) {
     const error = new Error(
-      `El número de documento ya está registrado en el sistema como ${result.displayName}`
+      buildConflictMessage('número de documento', result)
     );
     error.status = 409;
     error.conflict = result;

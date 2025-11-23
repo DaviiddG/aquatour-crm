@@ -2,12 +2,15 @@ import {
   findAllUsers,
   findUserById,
   findByEmail,
-  findByDocument,
-  findByPhone,
   createUser,
   updateUser,
   deleteUser,
 } from '../services/users.service.js';
+import {
+  checkEmailExists,
+  checkDocumentExists,
+  checkPhoneExists,
+} from '../services/email-validation.service.js';
 
 export const getUsers = async (_req, res, next) => {
   try {
@@ -33,12 +36,51 @@ export const getUserById = async (req, res, next) => {
   }
 };
 
+const buildValidationOptions = ({ exclude, excludeTable, excludeId }, defaultTable) => {
+  const options = {};
+
+  if (excludeTable || excludeId) {
+    if (excludeTable) options.excludeTable = excludeTable;
+    if (excludeId !== undefined) {
+      const parsedExcludeId = Number(excludeId);
+      if (!Number.isNaN(parsedExcludeId)) {
+        options.excludeId = parsedExcludeId;
+      }
+    }
+  } else if (exclude !== undefined) {
+    const parsedExclude = Number(exclude);
+    if (!Number.isNaN(parsedExclude)) {
+      options.excludeTable = defaultTable;
+      options.excludeId = parsedExclude;
+    }
+  }
+
+  if (!options.excludeTable && defaultTable) {
+    options.excludeTable = defaultTable;
+  }
+
+  return options;
+};
+
+const buildValidationResponse = (result) => ({
+  ok: true,
+  exists: Boolean(result),
+  conflict: result
+    ? {
+        entity: result.entity,
+        displayName: result.displayName,
+        table: result.table,
+        data: result.data,
+      }
+    : null,
+});
+
 export const checkEmail = async (req, res, next) => {
   try {
     const { email } = req.params;
-    const { exclude } = req.query;
-    const user = await findByEmail(email, exclude);
-    res.json({ ok: true, exists: Boolean(user) });
+    const options = buildValidationOptions(req.query, 'Usuario');
+    const result = await checkEmailExists(email, options);
+    res.json(buildValidationResponse(result));
   } catch (error) {
     next(error);
   }
@@ -47,9 +89,9 @@ export const checkEmail = async (req, res, next) => {
 export const checkDocument = async (req, res, next) => {
   try {
     const { numDocumento } = req.params;
-    const { exclude } = req.query;
-    const user = await findByDocument(numDocumento, exclude);
-    res.json({ ok: true, exists: Boolean(user), user: user ? { nombre: user.nombre, apellido: user.apellido } : null });
+    const options = buildValidationOptions(req.query, 'Usuario');
+    const result = await checkDocumentExists(numDocumento, options);
+    res.json(buildValidationResponse(result));
   } catch (error) {
     next(error);
   }
@@ -58,10 +100,10 @@ export const checkDocument = async (req, res, next) => {
 export const checkPhone = async (req, res, next) => {
   try {
     const { telefono } = req.params;
-    const { exclude } = req.query;
     const cleanPhone = String(telefono).replace(/[^0-9]/g, '');
-    const user = await findByPhone(cleanPhone, exclude);
-    res.json({ ok: true, exists: Boolean(user), user: user ? { nombre: user.nombre, apellido: user.apellido } : null });
+    const options = buildValidationOptions(req.query, 'Usuario');
+    const result = await checkPhoneExists(cleanPhone, options);
+    res.json(buildValidationResponse(result));
   } catch (error) {
     next(error);
   }

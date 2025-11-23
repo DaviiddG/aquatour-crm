@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -29,6 +31,40 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
   bool _isSaving = false;
   bool _hasUnsavedChanges = false;
 
+  // Validaciones remotas
+  String? _emailError;
+  String? _phoneError;
+  bool _isCheckingEmail = false;
+  bool _isCheckingPhone = false;
+
+  Timer? _debounceTimer;
+
+  void _debounce(void Function() action) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 350), action);
+  }
+
+  String _buildDuplicateMessage(String fieldLabel, Map<String, dynamic>? conflict) {
+    final entity = conflict?['displayName'] ?? conflict?['entity'] ?? 'otra entidad';
+    final owner = (conflict?['ownerName'] ?? '').toString().trim();
+
+    if (owner.isNotEmpty) {
+      return 'Este $fieldLabel ya está registrado por $owner ($entity)';
+    }
+
+    final data = conflict?['data'];
+    if (data is Map) {
+      final firstName = (data['nombre'] ?? data['nombres'] ?? '').toString();
+      final lastName = (data['apellido'] ?? data['apellidos'] ?? '').toString();
+      final fullName = '$firstName $lastName'.trim();
+      if (fullName.isNotEmpty) {
+        return 'Este $fieldLabel ya está registrado por $fullName ($entity)';
+      }
+    }
+
+    return 'Este $fieldLabel ya está registrado como $entity';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -37,12 +73,18 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
     _telefonoController = TextEditingController(text: widget.provider?.telefono ?? '');
     _correoController = TextEditingController(text: widget.provider?.correo ?? '');
     _estado = widget.provider?.estado ?? ProviderStatus.activo;
-    
+
     // Agregar listeners
     _nombreController.addListener(_markAsChanged);
     _tipoController.addListener(_markAsChanged);
-    _telefonoController.addListener(_markAsChanged);
-    _correoController.addListener(_markAsChanged);
+    _telefonoController.addListener(() {
+      _markAsChanged();
+      _debounce(_checkPhoneExists);
+    });
+    _correoController.addListener(() {
+      _markAsChanged();
+      _debounce(_checkEmailExists);
+    });
   }
 
   void _markAsChanged() {
@@ -63,11 +105,103 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
     _tipoController.dispose();
     _telefonoController.dispose();
     _correoController.dispose();
+    _debounceTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _checkEmailExists() async {
+    final email = _correoController.text.trim();
+    if (email.isEmpty) {
+      setState(() {
+        _emailError = null;
+        _isCheckingEmail = false;
+      });
+      return;
+    }
+
+    setState(() => _isCheckingEmail = true);
+
+    try {
+      final result = await _storageService.emailExists(
+        email,
+        excludeId: widget.provider?.id,
+        excludeTable: 'Proveedor',
+      );
+
+      if (mounted) {
+        setState(() {
+          _emailError = result['exists'] == true
+              ? _buildDuplicateMessage('correo electrónico', result['conflict'] as Map<String, dynamic>?)
+              : null;
+          _isCheckingEmail = false;
+        });
+        _formKey.currentState?.validate();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _emailError = null;
+          _isCheckingEmail = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _checkPhoneExists() async {
+    final phone = _telefonoController.text.trim();
+    if (phone.isEmpty) {
+      setState(() {
+        _phoneError = null;
+        _isCheckingPhone = false;
+      });
+      return;
+    }
+
+    setState(() => _isCheckingPhone = true);
+
+    try {
+      final result = await _storageService.phoneExists(
+        phone,
+        excludeId: widget.provider?.id,
+        excludeTable: 'Proveedor',
+      );
+
+      if (mounted) {
+        setState(() {
+          _phoneError = result['exists'] == true
+              ? _buildDuplicateMessage('teléfono', result['conflict'] as Map<String, dynamic>?)
+              : null;
+          _isCheckingPhone = false;
+        });
+        _formKey.currentState?.validate();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _phoneError = null;
+          _isCheckingPhone = false;
+        });
+      }
+    }
   }
 
   Future<void> _saveProvider() async {
     if (!_formKey.currentState!.validate()) return;
+
+    await Future.wait([
+      _checkEmailExists(),
+      _checkPhoneExists(),
+    ]);
+
+    if (_emailError != null || _phoneError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Resuelve los conflictos de duplicidad antes de guardar.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
 
@@ -220,8 +354,19 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                     prefixIcon: const Icon(Icons.phone, size: 20),
+                    suffixIcon: _isCheckingPhone
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : null,
                   ),
-                  validator: (value) => value == null || value.isEmpty ? 'Campo obligatorio' : null,
+                  validator: (value) {
+                    if (value == null || value.isEmpty) return 'Campo obligatorio';
+                    if (_phoneError != null) return _phoneError;
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -233,10 +378,18 @@ class _ProviderEditScreenState extends State<ProviderEditScreen> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                     prefixIcon: const Icon(Icons.email, size: 20),
+                    suffixIcon: _isCheckingEmail
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : null,
                   ),
                   validator: (value) {
                     if (value == null || value.isEmpty) return 'Campo obligatorio';
                     if (!value.contains('@')) return 'Correo inválido';
+                    if (_emailError != null) return _emailError;
                     return null;
                   },
                 ),

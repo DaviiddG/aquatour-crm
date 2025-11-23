@@ -246,25 +246,49 @@ class ApiService {
   }
 
   // Verificar si email existe
-  Future<Map<String, dynamic>> checkEmailExists(String email, {String? token, int? excludeUserId}) async {
+  Future<Map<String, dynamic>> checkEmailExists(
+    String email, {
+    String? token,
+    int? excludeId,
+    String? excludeTable,
+  }) async {
     final sanitizedEmail = Uri.encodeComponent(email);
-    final query = excludeUserId != null ? '?exclude=$excludeUserId' : '';
+    final queryParams = <String>[];
+    if (excludeId != null) queryParams.add('excludeId=$excludeId');
+    if (excludeTable != null) queryParams.add('excludeTable=$excludeTable');
+    final query = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
     final response = await _get('/users/check-email/$sanitizedEmail$query', token: token);
     return response;
   }
 
   // Verificar si documento existe
-  Future<Map<String, dynamic>> checkDocumentExists(String numDocumento, {String? token, int? excludeUserId}) async {
+  Future<Map<String, dynamic>> checkDocumentExists(
+    String numDocumento, {
+    String? token,
+    int? excludeId,
+    String? excludeTable,
+  }) async {
     final sanitizedDoc = Uri.encodeComponent(numDocumento);
-    final query = excludeUserId != null ? '?exclude=$excludeUserId' : '';
+    final queryParams = <String>[];
+    if (excludeId != null) queryParams.add('excludeId=$excludeId');
+    if (excludeTable != null) queryParams.add('excludeTable=$excludeTable');
+    final query = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
     final response = await _get('/users/check-document/$sanitizedDoc$query', token: token);
     return response;
   }
 
   // Verificar si teléfono existe
-  Future<Map<String, dynamic>> checkPhoneExists(String telefono, {String? token, int? excludeUserId}) async {
+  Future<Map<String, dynamic>> checkPhoneExists(
+    String telefono, {
+    String? token,
+    int? excludeId,
+    String? excludeTable,
+  }) async {
     final sanitizedPhone = Uri.encodeComponent(telefono);
-    final query = excludeUserId != null ? '?exclude=$excludeUserId' : '';
+    final queryParams = <String>[];
+    if (excludeId != null) queryParams.add('excludeId=$excludeId');
+    if (excludeTable != null) queryParams.add('excludeTable=$excludeTable');
+    final query = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
     final response = await _get('/users/check-phone/$sanitizedPhone$query', token: token);
     return response;
   }

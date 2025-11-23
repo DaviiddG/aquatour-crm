@@ -9,6 +9,7 @@ const baseSelect = `
     c.email,
     c.telefono,
     c.documento,
+    c.tipo_documento,
     c.nacionalidad,
     c.pasaporte,
     c.estado_civil,
@@ -43,6 +44,8 @@ const mapDbClient = (row) => {
     pais: row.nacionalidad,
     nacionalidad: row.nacionalidad,
     pasaporte: row.pasaporte,
+    tipo_documento: row.tipo_documento,
+    tipoDocumento: row.tipo_documento,
     estadoCivil: row.estado_civil,
     estado_civil: row.estado_civil,
     interes: row.preferencias_viaje || '',
@@ -109,7 +112,7 @@ export const findClientByEmail = async (email, excludeId) => {
 export const createClient = async (clientData) => {
   // Validar documento duplicado globalmente
   if (clientData.documento) {
-    await validateDocumentUnique(clientData.documento, { excludeTable: 'Cliente' });
+    await validateDocumentUnique(clientData.documento, { excludeTable: 'Cliente', excludeId: clientData.id_cliente });
   }
 
   // Validar email duplicado globalmente
@@ -130,6 +133,7 @@ export const createClient = async (clientData) => {
       'email',
       'telefono',
       'documento',
+      'tipo_documento',
       'nacionalidad',
       'pasaporte',
       'estado_civil',
@@ -150,6 +154,7 @@ export const createClient = async (clientData) => {
         email,
         telefono,
         documento,
+        tipo_documento,
         nacionalidad,
         pasaporte,
         estado_civil,
@@ -161,13 +166,14 @@ export const createClient = async (clientData) => {
         tipo_fuente_directa,
         fecha_registro,
         fecha_actualizacion
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         clientData.nombres,
         clientData.apellidos,
         clientData.email,
         clientData.telefono,
         clientData.documento,
+        clientData.tipo_documento,
         clientData.nacionalidad,
         clientData.pasaporte,
         clientData.estado_civil,
@@ -238,6 +244,7 @@ export const updateClient = async (idCliente, clientData) => {
       { column: 'email', key: 'email' },
       { column: 'telefono', key: 'telefono' },
       { column: 'documento', key: 'documento' },
+      { column: 'tipo_documento', key: 'tipo_documento' },
       { column: 'nacionalidad', key: 'nacionalidad' },
       { column: 'pasaporte', key: 'pasaporte' },
       { column: 'estado_civil', key: 'estado_civil' },

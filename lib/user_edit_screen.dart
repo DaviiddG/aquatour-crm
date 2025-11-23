@@ -102,6 +102,39 @@ class _UserEditScreenState extends State<UserEditScreen>
       _emailController.text.trim().toLowerCase() !=
       _originalEmail.trim().toLowerCase();
 
+  String _buildDuplicateMessage(String fieldLabel, Map<String, dynamic>? conflict) {
+    final entity = conflict?['displayName'] ?? conflict?['entity'] ?? 'otra entidad';
+    final owner = (conflict?['ownerName'] ?? '').toString().trim();
+
+    if (owner.isNotEmpty) {
+      return 'El $fieldLabel ya está registrado por $owner ($entity)';
+    }
+
+    final data = conflict?['data'];
+    if (data is Map) {
+      final firstName = (data['nombre'] ?? data['nombres'] ?? '').toString();
+      final lastName = (data['apellido'] ?? data['apellidos'] ?? '').toString();
+      final fullName = '$firstName $lastName'.trim();
+      if (fullName.isNotEmpty) {
+        return 'El $fieldLabel ya está registrado por $fullName ($entity)';
+      }
+    }
+
+    return 'El $fieldLabel ya está registrado en el sistema como $entity';
+  }
+
+  String _cleanErrorMessage(Object error) {
+    var message = error.toString();
+    message = message.replaceFirst(RegExp(r'^Exception:\s*'), '');
+    message = message.replaceFirst(RegExp(r'^Error:\s*'), '').trim();
+
+    if (message.isEmpty) {
+      return 'Ocurrió un error inesperado. Inténtalo nuevamente.';
+    }
+
+    return message;
+  }
+
   Future<void> _saveChanges() async {
     FocusScope.of(context).unfocus();
 
@@ -116,15 +149,19 @@ class _UserEditScreenState extends State<UserEditScreen>
     }
 
     if (_emailChanged) {
-      final exists = await widget.storageService.emailExists(
+      final result = await widget.storageService.emailExists(
         _emailController.text.trim(),
-        excludeUserId: widget.user.idUsuario,
+        excludeId: widget.user.idUsuario,
+        excludeTable: 'Usuario',
       );
-      if (exists) {
+      if (result['exists'] == true) {
         if (mounted) {
+          final conflict = result['conflict'] as Map<String, dynamic>?;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('El correo ingresado ya está en uso.'),
+            SnackBar(
+              content: Text(
+                _buildDuplicateMessage('correo electrónico', conflict),
+              ),
               backgroundColor: Colors.red,
             ),
           );
@@ -213,7 +250,7 @@ class _UserEditScreenState extends State<UserEditScreen>
       setState(() => _isSaving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Error actualizando usuario: $e'),
+          content: Text(_cleanErrorMessage(e)),
           backgroundColor: Colors.red,
         ),
       );

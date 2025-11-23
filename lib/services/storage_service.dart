@@ -366,7 +366,7 @@ class StorageService {
       return true;
     } catch (e) {
       print('❌ Error actualizando usuario: $e');
-      return false;
+      rethrow;
     }
   }
 
@@ -381,51 +381,65 @@ class StorageService {
     }
   }
 
-  Future<bool> emailExists(String email, {int? excludeUserId}) async {
+  Map<String, dynamic> _parseValidationResponse(dynamic response) {
+    final map = response is Map<String, dynamic>
+        ? response
+        : (response as Map).map((key, value) => MapEntry(key.toString(), value));
+
+    final conflict = map['conflict'];
+
+    return {
+      'exists': map['exists'] == true,
+      'conflict': conflict is Map<String, dynamic>
+          ? conflict
+          : (conflict is Map
+              ? conflict.map((key, value) => MapEntry(key.toString(), value))
+              : null),
+    };
+  }
+
+  Future<Map<String, dynamic>> emailExists(String email, {int? excludeId, String? excludeTable}) async {
     try {
       final response = await _apiService.checkEmailExists(
         email,
         token: _authToken,
-        excludeUserId: excludeUserId,
+        excludeId: excludeId,
+        excludeTable: excludeTable,
       );
-      return response['exists'] ?? false;
+      return _parseValidationResponse(response);
     } catch (e) {
       print('❌ Error verificando email: $e');
-      return false;
+      return {'exists': false, 'conflict': null};
     }
   }
 
-  Future<Map<String, dynamic>> documentExists(String numDocumento, {int? excludeUserId}) async {
+  Future<Map<String, dynamic>> documentExists(String numDocumento, {int? excludeId, String? excludeTable}) async {
     try {
       final response = await _apiService.checkDocumentExists(
         numDocumento,
         token: _authToken,
-        excludeUserId: excludeUserId,
+        excludeId: excludeId,
+        excludeTable: excludeTable,
       );
-      return {
-        'exists': response['exists'] ?? false,
-        'user': response['user'],
-      };
+      return _parseValidationResponse(response);
     } catch (e) {
       print('❌ Error verificando documento: $e');
-      return {'exists': false, 'user': null};
+      return {'exists': false, 'conflict': null};
     }
   }
 
-  Future<Map<String, dynamic>> phoneExists(String telefono, {int? excludeUserId}) async {
+  Future<Map<String, dynamic>> phoneExists(String telefono, {int? excludeId, String? excludeTable}) async {
     try {
       final response = await _apiService.checkPhoneExists(
         telefono,
         token: _authToken,
-        excludeUserId: excludeUserId,
+        excludeId: excludeId,
+        excludeTable: excludeTable,
       );
-      return {
-        'exists': response['exists'] ?? false,
-        'user': response['user'],
-      };
+      return _parseValidationResponse(response);
     } catch (e) {
       print('❌ Error verificando teléfono: $e');
-      return {'exists': false, 'user': null};
+      return {'exists': false, 'conflict': null};
     }
   }
 
@@ -471,7 +485,7 @@ class StorageService {
       return true;
     } catch (e) {
       print('❌ Error actualizando contacto: $e');
-      return false;
+      rethrow;
     }
   }
 

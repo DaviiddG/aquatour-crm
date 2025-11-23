@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -14,6 +16,7 @@ class ClientModel {
   final String email;
   final String telefono;
   final String documento;
+  final String tipoDocumento;
   final String nacionalidad;
   final String pasaporte;
   final String estadoCivil;
@@ -29,6 +32,7 @@ class ClientModel {
     required this.email,
     required this.telefono,
     required this.documento,
+    required this.tipoDocumento,
     required this.nacionalidad,
     required this.pasaporte,
     required this.estadoCivil,
@@ -62,6 +66,7 @@ class ClientModel {
       email: json['email']?.toString() ?? '',
       telefono: json['telefono']?.toString() ?? '',
       documento: json['documento']?.toString() ?? '',
+      tipoDocumento: json['tipo_documento']?.toString() ?? json['tipoDocumento']?.toString() ?? 'CC',
       nacionalidad: json['nacionalidad']?.toString() ?? 'Perú',
       pasaporte: json['pasaporte']?.toString() ?? '',
       estadoCivil: json['estado_civil']?.toString() ?? 'Soltero/a',
@@ -81,6 +86,7 @@ class ClientModel {
       'email': email,
       'telefono': telefono,
       'documento': documento,
+      'tipo_documento': tipoDocumento,
       'nacionalidad': nacionalidad,
       'pasaporte': pasaporte,
       'estado_civil': estadoCivil,
@@ -111,7 +117,6 @@ class ClientEditScreen extends StatefulWidget {
 class _ClientEditScreenState extends State<ClientEditScreen> {
   final _formKey = GlobalKey<FormState>();
   
-  // Controladores para los campos del formulario
   late TextEditingController _nombresController;
   late TextEditingController _apellidosController;
   late TextEditingController _emailController;
@@ -120,11 +125,11 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
   late TextEditingController _nacionalidadController;
   late TextEditingController _pasaporteController;
   late TextEditingController _preferenciasViajeController;
-  
+
   // Estado del formulario
   String _estadoCivil = 'Soltero/a';
   int _satisfaccion = 3; // Valor por defecto para satisfacción (escala 1-5)
-  
+  String _tipoDocumento = 'CC';
   // Origen del cliente
   String _tipoOrigen = 'fuente_directa'; // 'contacto' o 'fuente_directa'
   int? _idContactoSeleccionado;
@@ -134,6 +139,18 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
   
   // Control de cambios sin guardar
   bool _hasUnsavedChanges = false;
+
+  // Validaciones remotas
+  String? _emailError;
+  String? _phoneError;
+  String? _documentError;
+  bool _isCheckingEmail = false;
+  bool _isCheckingPhone = false;
+  bool _isCheckingDocument = false;
+  bool _isSaving = false;
+
+  final StorageService _storageService = StorageService();
+  final String _emailHelperText = 'Validamos duplicados en todo el sistema.';
   
   // Lista de opciones para los selectores
   final List<String> _estadosCiviles = [
@@ -184,6 +201,7 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
     // Inicializar valores de estado
     _estadoCivil = widget.clientData?.estadoCivil ?? 'Soltero/a';
     _satisfaccion = widget.clientData?.satisfaccion ?? 3;
+    _tipoDocumento = widget.clientData?.tipoDocumento ?? 'CC';
     
     // Inicializar valores de origen del cliente
     if (widget.clientData != null) {
@@ -203,9 +221,18 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
     // Agregar listeners para detectar cambios
     _nombresController.addListener(_markAsChanged);
     _apellidosController.addListener(_markAsChanged);
-    _emailController.addListener(_markAsChanged);
-    _telefonoController.addListener(_markAsChanged);
-    _documentoController.addListener(_markAsChanged);
+    _emailController.addListener(() {
+      _markAsChanged();
+      _debounceEmailCheck();
+    });
+    _telefonoController.addListener(() {
+      _markAsChanged();
+      _debouncePhoneCheck();
+    });
+    _documentoController.addListener(() {
+      _markAsChanged();
+      _debounceDocumentCheck();
+    });
     _nacionalidadController.addListener(_markAsChanged);
     _pasaporteController.addListener(_markAsChanged);
     _preferenciasViajeController.addListener(_markAsChanged);
@@ -249,61 +276,226 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
     _nacionalidadController.dispose();
     _pasaporteController.dispose();
     _preferenciasViajeController.dispose();
+    _debounceTimer?.cancel();
     super.dispose();
+  }
+
+  Timer? _debounceTimer;
+
+  void _debounce(void Function() action) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 350), action);
+  }
+
+  void _debounceEmailCheck() => _debounce(_checkEmailExists);
+  void _debouncePhoneCheck() => _debounce(_checkPhoneExists);
+  void _debounceDocumentCheck() => _debounce(_checkDocumentExists);
+
+  String _buildDuplicateMessage(String fieldLabel, Map<String, dynamic>? conflict) {
+    final entity = conflict?['displayName'] ?? conflict?['entity'] ?? 'otra entidad';
+    final owner = (conflict?['ownerName'] ?? '').toString().trim();
+
+    if (owner.isNotEmpty) {
+      return 'Este $fieldLabel ya está registrado por $owner ($entity)';
+    }
+
+    final data = conflict?['data'];
+    if (data is Map) {
+      final firstName = (data['nombre'] ?? data['nombres'] ?? '').toString();
+      final lastName = (data['apellido'] ?? data['apellidos'] ?? '').toString();
+      final fullName = '$firstName $lastName'.trim();
+      if (fullName.isNotEmpty) {
+        return 'Este $fieldLabel ya está registrado por $fullName ($entity)';
+      }
+    }
+
+    return 'Este $fieldLabel ya está registrado como $entity';
+  }
+
+  Future<void> _checkEmailExists() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() {
+        _emailError = null;
+        _isCheckingEmail = false;
+      });
+      return;
+    }
+
+    setState(() => _isCheckingEmail = true);
+
+    try {
+      final result = await _storageService.emailExists(
+        email,
+        excludeId: int.tryParse(widget.clientData?.id ?? ''),
+        excludeTable: 'Cliente',
+      );
+
+      if (mounted) {
+        setState(() {
+          if (result['exists'] == true) {
+            final conflict = result['conflict'] as Map<String, dynamic>?;
+            _emailError = _buildDuplicateMessage('correo electrónico', conflict);
+          } else {
+            _emailError = null;
+          }
+          _isCheckingEmail = false;
+        });
+        _formKey.currentState?.validate();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _emailError = null;
+          _isCheckingEmail = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _checkPhoneExists() async {
+    final phone = _telefonoController.text.trim();
+    if (phone.isEmpty) {
+      setState(() {
+        _phoneError = null;
+        _isCheckingPhone = false;
+      });
+      return;
+    }
+
+    setState(() => _isCheckingPhone = true);
+
+    try {
+      final result = await _storageService.phoneExists(
+        phone,
+        excludeId: int.tryParse(widget.clientData?.id ?? ''),
+        excludeTable: 'Cliente',
+      );
+
+      if (mounted) {
+        setState(() {
+          _phoneError = result['exists'] == true
+              ? _buildDuplicateMessage('teléfono', result['conflict'] as Map<String, dynamic>?)
+              : null;
+          _isCheckingPhone = false;
+        });
+        _formKey.currentState?.validate();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _phoneError = null;
+          _isCheckingPhone = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _checkDocumentExists() async {
+    final doc = _documentoController.text.trim();
+    if (doc.isEmpty) {
+      setState(() {
+        _documentError = null;
+        _isCheckingDocument = false;
+      });
+      return;
+    }
+
+    setState(() => _isCheckingDocument = true);
+
+    try {
+      final result = await _storageService.documentExists(
+        doc,
+        excludeId: int.tryParse(widget.clientData?.id ?? ''),
+        excludeTable: 'Cliente',
+      );
+
+      if (mounted) {
+        setState(() {
+          _documentError = result['exists'] == true
+              ? _buildDuplicateMessage('documento de identidad', result['conflict'] as Map<String, dynamic>?)
+              : null;
+          _isCheckingDocument = false;
+        });
+        _formKey.currentState?.validate();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _documentError = null;
+          _isCheckingDocument = false;
+        });
+      }
+    }
+  }
+
+  String _cleanErrorMessage(Object error) {
+    var message = error.toString();
+    if (message.startsWith('Exception:')) {
+      message = message.replaceFirst('Exception:', '').trim();
+    }
+    return message.trim();
+  }
+
+  void _applyBackendError(String message) {
+    final normalized = message.toLowerCase();
+    setState(() {
+      if (normalized.contains('document')) {
+        _documentError = message;
+      }
+      if (normalized.contains('correo') || normalized.contains('email')) {
+        _emailError = message;
+      }
+      if (normalized.contains('teléfono') || normalized.contains('telefono')) {
+        _phoneError = message;
+      }
+    });
+    _formKey.currentState?.validate();
   }
 
   /// Guarda los datos del formulario
   Future<void> _submit() async {
+    FocusScope.of(context).unfocus();
+
+    // Ejecutar validaciones remotas antes de intentar guardar
+    await Future.wait([
+      _checkEmailExists(),
+      _checkPhoneExists(),
+      _checkDocumentExists(),
+    ]);
+
+    if (_emailError != null || _phoneError != null || _documentError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Resuelve los conflictos de duplicidad antes de guardar.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
     // Validar formulario - verifica que todos los campos requeridos estén llenos
     if (!_formKey.currentState!.validate()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Por favor complete todos los campos requeridos'),
+          content: Text('Por favor completa los campos requeridos.'),
           backgroundColor: Colors.orange,
         ),
       );
       return;
     }
 
+    setState(() => _isSaving = true);
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return const Center(child: CircularProgressIndicator());
+      },
+    );
+
     try {
-      // Validar que el documento no esté duplicado
-      final documento = _documentoController.text.trim();
-      if (documento.isNotEmpty) {
-        final token = await StorageService.getToken();
-        final allClients = await ApiService().getClients(token);
-        
-        // Verificar si existe otro cliente con el mismo documento (excluyendo el cliente actual si es edición)
-        final duplicateClient = allClients.firstWhere(
-          (c) => c['documento']?.toString() == documento && c['id']?.toString() != (widget.clientData?.id ?? ''),
-          orElse: () => {},
-        );
-        
-        if (duplicateClient.isNotEmpty) {
-          if (mounted) {
-            Navigator.of(context).pop(); // Cerrar loading si está abierto
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Ya existe un cliente con el documento $documento'),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
-          return;
-        }
-      }
-
-      // Mostrar indicador de carga
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (BuildContext context) {
-          return const Center(
-            child: CircularProgressIndicator(),
-          );
-        },
-      );
-
-      // Crear el modelo de cliente con los datos del formulario
       final client = ClientModel(
         id: widget.clientData?.id ?? '',
         nombres: _nombresController.text.trim(),
@@ -311,6 +503,7 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
         email: _emailController.text.trim(),
         telefono: _telefonoController.text.trim(),
         documento: _documentoController.text.trim(),
+        tipoDocumento: _tipoDocumento,
         nacionalidad: _nacionalidadController.text.trim(),
         pasaporte: _pasaporteController.text.trim(),
         estadoCivil: _estadoCivil,
@@ -320,37 +513,29 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
         tipoFuenteDirecta: _tipoOrigen == 'fuente_directa' ? _fuenteDirecta : null,
       );
 
-      // Cerrar el diálogo de carga
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-
-      // Guardar el cliente usando la función proporcionada por el padre
       await widget.onSave(client);
-      
-      // Resetear el flag de cambios sin guardar
-      setState(() {
-        _hasUnsavedChanges = false;
-      });
-    } catch (e) {
-      // Cerrar el diálogo de carga si hay un error
+
       if (mounted) {
         Navigator.of(context).pop();
-
-        // Extraer mensaje de error limpio
-        String errorMessage = e.toString();
-        if (errorMessage.contains('Exception:')) {
-          errorMessage = errorMessage.replaceFirst('Exception:', '').trim();
-        }
-
-        // Mostrar mensaje de error más específico
+        setState(() {
+          _hasUnsavedChanges = false;
+        });
+      }
+    } catch (e) {
+      final message = _cleanErrorMessage(e);
+      if (mounted) {
+        Navigator.of(context).pop();
+        _applyBackendError(message);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(errorMessage),
+            content: Text(message),
             backgroundColor: Colors.red,
-            duration: const Duration(seconds: 5),
           ),
         );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
       }
     }
   }
@@ -366,10 +551,16 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
       icon: Icons.person_outline,
       actions: [],
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _submit,
+        onPressed: _isSaving ? null : _submit,
         backgroundColor: const Color(0xFF3D1F6E),
-        label: const Text('Guardar', style: TextStyle(color: Colors.white)),
-        icon: const Icon(Icons.save, color: Colors.white),
+        label: Text(_isSaving ? 'Guardando...' : 'Guardar', style: const TextStyle(color: Colors.white)),
+        icon: _isSaving
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
+              )
+            : const Icon(Icons.save, color: Colors.white),
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
@@ -398,6 +589,15 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
                 controller: _emailController,
                 isRequired: true,
                 keyboardType: TextInputType.emailAddress,
+                helperText: _emailHelperText,
+                errorText: _emailError,
+                suffix: _isCheckingEmail
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
               ),
               const SizedBox(height: 12),
               _buildTextField(
@@ -405,14 +605,64 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
                 controller: _telefonoController,
                 keyboardType: TextInputType.phone,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                errorText: _phoneError,
+                suffix: _isCheckingPhone
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
               ),
               const SizedBox(height: 12),
-              _buildTextField(
-                label: 'Documento de Identidad',
-                controller: _documentoController,
-                isRequired: true,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              Row(
+                children: [
+                  Expanded(
+                    flex: 1,
+                    child: DropdownButtonFormField<String>(
+                      value: _tipoDocumento,
+                      decoration: InputDecoration(
+                        labelText: 'Tipo Doc',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12.0),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'CC', child: Text('C.C.')),
+                        DropdownMenuItem(value: 'TI', child: Text('T.I.')),
+                        DropdownMenuItem(value: 'PP', child: Text('Pasaporte')),
+                        DropdownMenuItem(value: 'CE', child: Text('C.E.')),
+                        DropdownMenuItem(value: 'NIT', child: Text('NIT')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _tipoDocumento = value);
+                        }
+                        _markAsChanged();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: _buildTextField(
+                      label: 'Documento de Identidad',
+                      controller: _documentoController,
+                      isRequired: true,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      errorText: _documentError,
+                      suffix: _isCheckingDocument
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : null,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               _buildDropdownField<String>(
@@ -519,54 +769,88 @@ class _ClientEditScreenState extends State<ClientEditScreen> {
     required TextEditingController controller,
     bool isRequired = false,
     TextInputType keyboardType = TextInputType.text,
-    int maxLines = 1,
     List<TextInputFormatter>? inputFormatters,
+    String? helperText,
+    String? errorText,
+    Widget? suffix,
+    int maxLines = 1,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16.0),
-      child: TextFormField(
-        controller: controller,
-        keyboardType: keyboardType,
-        maxLines: maxLines,
-        inputFormatters: inputFormatters,
-        decoration: InputDecoration(
-          labelText: label + (isRequired ? ' *' : ''),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12.0),
-            borderSide: BorderSide(color: Colors.grey[400]!),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12.0),
-            borderSide: BorderSide(color: Colors.grey[400]!),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12.0),
-            borderSide: const BorderSide(color: Color(0xFF3D1F6E), width: 2.0),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12.0),
-            borderSide: const BorderSide(color: Colors.red, width: 1.0),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12.0),
-            borderSide: const BorderSide(color: Colors.red, width: 2.0),
-          ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        ),
-        validator: (value) {
-          // Validar campos requeridos - verifica tanto null como cadena vacía
-          if (isRequired && (value == null || value.isEmpty)) {
-            return 'Este campo es obligatorio';
-          }
-          // Validar formato de email solo si hay contenido
-          if (keyboardType == TextInputType.emailAddress && value != null && value.isNotEmpty) {
-            if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(value)) {
-              return 'Ingrese un email válido';
-            }
-          }
-          return null;
-        },
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
+      maxLines: maxLines,
+      decoration: _buildInputDecoration(
+        label: label,
+        helperText: helperText,
+        errorText: errorText,
+        suffix: suffix,
       ),
+      validator: (value) {
+        final trimmed = value?.trim() ?? '';
+        if (isRequired && trimmed.isEmpty) {
+          return 'Campo obligatorio';
+        }
+        if (keyboardType == TextInputType.emailAddress && trimmed.isNotEmpty) {
+          final emailRegExp = RegExp(r'^[^@]+@[^@]+\.[^@]+');
+          if (!emailRegExp.hasMatch(trimmed)) {
+            return 'Formato de correo no válido.';
+          }
+        }
+        return null;
+      },
+    );
+  }
+
+  InputDecoration _buildInputDecoration({
+    required String label,
+    String? helperText,
+    String? errorText,
+    Widget? suffix,
+  }) {
+    final hasError = errorText != null && errorText.isNotEmpty;
+    final borderRadius = BorderRadius.circular(12.0);
+
+    Widget? suffixIcon;
+    if (hasError) {
+      suffixIcon = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (suffix != null) suffix,
+          if (suffix != null) const SizedBox(width: 6),
+          const Icon(Icons.error_outline, color: Colors.red),
+        ],
+      );
+    } else {
+      suffixIcon = suffix;
+    }
+
+    return InputDecoration(
+      labelText: label,
+      helperText: helperText,
+      errorText: errorText,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: OutlineInputBorder(borderRadius: borderRadius),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: borderRadius,
+        borderSide: BorderSide(color: Colors.grey.shade400),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: borderRadius,
+        borderSide: BorderSide(
+          color: hasError ? Colors.red : const Color(0xFF3D1F6E),
+          width: 1.5,
+        ),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: borderRadius,
+        borderSide: const BorderSide(color: Colors.red, width: 1.5),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: borderRadius,
+        borderSide: const BorderSide(color: Colors.red, width: 1.5),
+      ),
+      suffixIcon: suffixIcon,
     );
   }
 
