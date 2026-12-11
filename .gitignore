@@ -40,3 +40,7 @@ app.*.map.json
 
 # Environment variables
 .env
+
+# Dependencias del servidor
+node_modules/
+server/.env

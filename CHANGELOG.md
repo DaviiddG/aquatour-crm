@@ -288,12 +288,11 @@ Primera versión completa del sistema Aquatour CRM con frontend Flutter Web, bac
 ## Documentación
 
 ### ✅ Documentación Técnica Completa
-- `DOCUMENTACION_FRONTEND.md` - Arquitectura y componentes del frontend
-- `DOCUMENTACION_BACKEND.md` - API REST y servicios del backend
-- `DOCUMENTACION_BASE_DATOS.md` - Estructura de BD y relaciones
-- `DOCUMENTACION_DESPLIEGUE.md` - Guía de despliegue y CI/CD
+- `docs/frontend.md` - Arquitectura y componentes del frontend
+- `docs/backend.md` - API REST y servicios del backend
+- `docs/base-de-datos.md` - Estructura de BD y relaciones
+- `docs/despliegue.md` - Guía de despliegue y CI/CD
 - `README.md` - Documentación general del proyecto
-- `README_API.md` - Documentación de API REST
 - `blueprint.md` - Blueprint del proyecto
 
 ---
