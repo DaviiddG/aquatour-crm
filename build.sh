@@ -10,7 +10,7 @@ if [ ! -d "flutter" ]; then
 fi
 
 # Configurar Git
-git config --global --add safe.directory /vercel/path0/flutter
+git config --global --add safe.directory "$(pwd)/flutter"
 
 # Verificar la instalación
 echo "Verificando la instalación de Flutter..."
